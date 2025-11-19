@@ -1,0 +1,39 @@
+name: CI/CD - Deploy to VPS (Docker)
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up SSH key
+        uses: webfactory/ssh-agent@v0.8.1
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Add VPS to known_hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Copy project to VPS
+        run: |
+          scp -r -o StrictHostKeyChecking=yes ./ ubuntu@${{ secrets.VPS_HOST }}:/opt/simple-devops-project
+
+      - name: Build and run docker on VPS
+        run: |
+          ssh ubuntu@${{ secrets.VPS_HOST }} << 'EOF'
+            set -e
+            cd /opt/simple-devops-project
+            sudo docker rm -f simple-devops || true
+            sudo docker build -t simple-devops:latest .
+            sudo docker run -d --name simple-devops -p 80:80 --restart unless-stopped simple-devops:latest
+            sudo docker image prune -f
+          EOF
